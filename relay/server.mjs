@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import QRCode from 'qrcode';
+import {createGameNightHandler} from './game-night-server.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const topicBank=JSON.parse(await readFile(path.join(root,'topics/questions.json'),'utf8'));
 const token=()=>randomBytes(24).toString('hex');
@@ -11,6 +12,7 @@ const clean=(v,max=80)=>typeof v==='string'?v.trim().slice(0,max):'';
 const fail=(code,message)=>{throw Object.assign(new Error(message),{code});};
 export function createApp({ttl=12*60*60*1000,allowedOrigin=process.env.FRONTEND_ORIGIN}={}){
  const rooms=new Map();
+ const gameNight=createGameNightHandler({ttl});
  const timer=setInterval(()=>{for(const [id,r] of rooms)if(Date.now()>=r.expires)rooms.delete(id);},1000);timer.unref();
  const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');
@@ -18,6 +20,14 @@ export function createApp({ttl=12*60*60*1000,allowedOrigin=process.env.FRONTEND_
   try{
    const url=new URL(req.url,'http://localhost');
    if(!url.pathname.startsWith('/api/')){
+    if(url.pathname==='/game-night'){res.writeHead(302,{Location:'/game-night/'});res.end();return;}
+    if(url.pathname.startsWith('/game-night/')){
+     const file=url.pathname.slice(12)||'index.html';
+     if(!['index.html','styles.css','themes.css','content.js','app.js','art/spy-storybook.webp','art/werewolf-storybook.webp'].includes(file))return fail(404,'页面不存在');
+     const types={html:'text/html',css:'text/css',js:'text/javascript',webp:'image/webp'};
+     res.setHeader('Content-Type',types[file.split('.').pop()]+'; charset=utf-8');
+     res.end(await readFile(path.join(root,'public/game-night',file)));return;
+    }
     const topics=url.pathname.startsWith('/topics/');
     const file=topics?(url.pathname.slice(8)||'index.html'):(url.pathname==='/'?'index.html':url.pathname.slice(1));
     if(!(topics?['index.html','styles.css','coastal.css','app.js','engine.js','questions.js','questions.json','lighthouse.svg','reference-ui.png']:['index.html','room.js','shared.js','room.css','config.js','coast.png','playful.ttf','FONT-LICENSE.txt']).includes(file))return fail(404,'页面不存在');
@@ -33,6 +43,7 @@ export function createApp({ttl=12*60*60*1000,allowedOrigin=process.env.FRONTEND_
     let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>8192)fail(413,'内容过长');}
     try{body=JSON.parse(raw||'{}');}catch{fail(400,'格式错误');}
    }
+   if(url.pathname.startsWith('/api/game-night'))return await gameNight(req,res,url,body);
    if(url.pathname==='/api/rooms'&&req.method==='POST'){
     if(rooms.size>=100)fail(503,'服务繁忙，请稍后再试');
     const id=randomBytes(12).toString('hex'),host=token();
