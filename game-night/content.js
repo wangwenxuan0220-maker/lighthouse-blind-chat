@@ -21,8 +21,8 @@ window.GAME_NIGHT = {
         ['现场举手投票，主持人点选出局玩家。系统按本活动规则判定胜负，结束后公开词语和卧底号码。', 'Vote by a show of hands. The host marks eliminations. The system checks the win rules and reveals words and spies at the end.']
       ],
       phrases: [
-        ['It is something people use every day.', '这是人们每天都会用到的东西。'],
-        ['You can usually find it at home.', '你通常可以在家里找到它。'],
+        ['Some people do this without noticing.', '有些人这样做时自己都没察觉。'],
+        ['It can make things a little awkward.', '它可能让场面有点尴尬。'],
         ['It reminds me of weekends.', '它让我想起周末。'],
         ['It is similar to that, but a little different.', '它和那个相似，但有点不同。'],
         ['Could you be more specific?', '你能说得更具体一点吗？'],
@@ -99,42 +99,27 @@ window.GAME_NIGHT = {
   setup: [[6,2,1,1,1,0,1], [7,2,1,1,1,0,2], [8,2,1,1,1,1,2], [9,3,1,1,1,1,2], [10,3,1,1,1,1,3]],
   challenges: {
     red: [
-      ['五词封印', 'Five Words', '每句话最多使用5个英文单词。', 'Use no more than five words per sentence.', 'People drink it every morning.', '人们每天早上喝它。'],
+      ['五词封印', 'Five Words', '每句话最多使用5个英文单词。', 'Use no more than five words per sentence.', 'Something about that feels strange.', '那个说法有点奇怪。'],
       ['灵魂发问', 'Questions Only', '只能使用疑问句发言。', 'Speak only in questions.', 'Why should anyone trust that?', '为什么大家应该相信那个说法？'],
       ['时态封印', 'Past Tense', '陈述句只能使用过去时。', 'Use the past tense for every statement.', 'I saw something suspicious.', '我看到了可疑的事情。'],
       ['禁词挑战', 'Forbidden Words', '不能使用 think（认为）、because（因为）、maybe（也许）。', 'Do not use think, because, or maybe.', 'That story sounds strange.', '那个说法听起来很奇怪。'],
       ['代词封印', 'No Pronouns', '不能使用 I（我）、you（你）、he（他）、she（她）、we（我们）、they（他们）。', 'Do not use I, you, he, she, we, or they.', 'Player three sounds suspicious.', '3号玩家听起来很可疑。']
-    ],
-    yellow: [
-      ['英伦腔', 'British Accent', '试着用英式口音说。不要求标准，不喜欢可以换。', 'Try a British accent. It need not be perfect; you may change the task.', 'That is rather interesting.', '那可真有意思。'],
-      ['美式腔', 'American Accent', '试着用美式口音说。不要求标准，不喜欢可以换。', 'Try an American accent. It need not be perfect; you may change the task.', 'That sounds pretty interesting.', '那听起来挺有意思。'],
-      ['新闻主播', 'News Anchor', '像播报新闻一样，认真地发言。', 'Deliver your turn as a serious news report.', 'Breaking news: player three looks suspicious.', '突发新闻：3号玩家看起来很可疑。'],
-      ['机器人', 'Robot', '使用机械、毫无感情的语调发言。', 'Use a mechanical voice with no emotion.', 'Processing. That answer is suspicious.', '正在处理。那个答案很可疑。'],
-      ['失恋模式', 'Broken Heart', '用悲伤、委屈的语气发言。', 'Speak as if you feel sad and heartbroken.', "I can't believe this happened again.", '我不敢相信这又发生了。'],
-      ['权威专家', 'Professor', '像专家一样，一本正经地解释。', 'Speak with the serious confidence of an expert.', 'The evidence clearly supports this conclusion.', '证据明确支持这个结论。']
     ]
   },
-  helpCards: [
-    ['专属翻译官', 'Translator', '请一名玩家把自己的中文发言翻译成英文，不改变原意。', 'Ask a player to translate your Chinese statement into English without changing its meaning.'],
-    ['我的嘴替', 'Spokesperson', '请一名玩家帮自己组织语言、表达观点。', 'Ask a player to help organize and express your own ideas.'],
-    ['听力外挂', 'Listening Help', '请一名玩家用中文解释刚才没听懂的话。', 'Ask a player to explain something you did not understand in Chinese.'],
-    ['词汇救援', 'Keyword Help', '向主持人求助，获得3个英文词及对应中文提示。', 'Ask the host for three English keywords with Chinese meanings.'],
-    ['时间加倍', 'Double Time', '本次标准发言时长翻倍，只能加倍一次。', 'Double the standard time for this speaking turn, once only.']
-  ],
   demoSpyHints: [
-    ['词汇 · Vocabulary','aroma','香气'],
-    ['词汇 · Vocabulary','hot / iced','热的 / 冰的'],
-    ['词汇 · Vocabulary','a cup','一杯'],
-    ['句子 · Sentence','People often buy it on their way to work.','人们常在上班途中买它。'],
-    ['句子 · Sentence','Some people prefer it with less sugar.','有人喜欢少糖的。'],
-    ['句子 · Sentence','It can be part of a daily routine.','它可以是日常习惯的一部分。']
+    ['词汇 · Vocabulary','noisy','吵闹的'],
+    ['词汇 · Vocabulary','at night','在夜里'],
+    ['词汇 · Vocabulary','a tired roommate','疲惫的室友'],
+    ['句子 · Sentence','Someone nearby may have trouble sleeping.','旁边的人可能睡不好。'],
+    ['句子 · Sentence','You might not notice it yourself.','你自己可能没有察觉。'],
+    ['句子 · Sentence','People sometimes record the sound as proof.','有时别人会录下声音当作证据。']
   ],
   phoneHints: {
     spy: [
       ['词汇 · Vocabulary','similar / different','相似的 / 不同的'],
       ['词汇 · Vocabulary','usually / sometimes','通常 / 有时'],
-      ['句型 · Sentence','People use it to …','人们用它来……'],
-      ['句型 · Sentence','You can find it in …','你可以在……找到它。'],
+      ['句型 · Sentence','I would describe it as …','我会用……形容它。'],
+      ['句型 · Sentence','It usually involves …','它通常涉及……'],
       ['句型 · Sentence','It reminds me of …','它让我想起……'],
       ['句型 · Sentence','Could you be more specific?','你能说得更具体一点吗？']
     ],

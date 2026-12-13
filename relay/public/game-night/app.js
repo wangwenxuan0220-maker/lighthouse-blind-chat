@@ -1,16 +1,18 @@
 (() => {
   'use strict';
   const data=window.GAME_NIGHT,$=id=>document.getElementById(id);
+  const demoPair=['Snoring','打呼噜','Grinding your teeth','磨牙'];
   const pair=(zh,en)=>`${zh}<span class="sub-en" lang="en">${en}</span>`;
-  const labels={red:['语言削弱','Language limit'],yellow:['戏精挑战','Acting challenge'],blue:['伙伴求助','Ask for help']};
+  const labels={red:['语言削弱','Language limit']};
   const demoMode=new URLSearchParams(location.search).get('demo')==='1';
   const demoPhone=demoMode&&new URLSearchParams(location.search).get('phone')==='1';
   const demoSeat=Math.max(1,Math.min(6,Number(new URLSearchParams(location.search).get('seat'))||1));
   const key=demoMode?'lighthouse-game-night-demo':'lighthouse-game-night-tv-v3';
   const apiBase=['localhost','127.0.0.1'].includes(location.hostname)?'':(window.ROOM_API_BASE||'');
   const joinId=new URLSearchParams(location.hash.slice(1)).get('join');
+  const playerKey=id=>`lighthouse-game-night-player:${id}`;
   let session=null,state=null,game='spy',capacity=10,view='play',page=0,busy=false,offset=0,signature='',phoneSignature='',revealed=false,wordTimeout=null,confirmAction=null;
-  let chosenMode=null;
+  let chosenMode=null,joinGeneration=1;
   const phoneHintsOpen={spy:false,werewolf:false};
   function applyGameTheme(){
     document.documentElement.dataset.game=game;
@@ -18,10 +20,20 @@
     document.querySelector('meta[name="theme-color"]').content=game==='spy'?'#252b39':'#17342b';
   }
   try {if(!demoMode)session=JSON.parse(sessionStorage.getItem(key)||'null');} catch {}
+  try {if(!demoMode&&joinId){const saved=JSON.parse(localStorage.getItem(playerKey(joinId))||'null');if(saved?.id===joinId&&saved.role==='player')session=saved;}}catch {}
   if (joinId && (session?.id!==joinId || session.role!=='player')) session=null;
   const isPhone=demoPhone||!!joinId||session?.role==='player';
   if (isPhone) {$('host-app').hidden=true;$('phone-app').hidden=false;}
-  function saveSession(value) {session=value;try {value?sessionStorage.setItem(key,JSON.stringify(value)):sessionStorage.removeItem(key);}catch {}}
+  function saveSession(value) {
+    const previous=session;session=value;
+    try {value?sessionStorage.setItem(key,JSON.stringify(value)):sessionStorage.removeItem(key);}catch {}
+    try {if(value?.role==='player')localStorage.setItem(playerKey(value.id),JSON.stringify(value));else if(previous?.role==='player'&&JSON.parse(localStorage.getItem(playerKey(previous.id))||'null')?.token===previous.token)localStorage.removeItem(playerKey(previous.id));}catch {}
+  }
+  function deviceId() {
+    const name='lighthouse-game-night-device';let value=localStorage.getItem(name);
+    if(!value){value=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');localStorage.setItem(name,value);}
+    return value;
+  }
   async function request(path,body,auth=true) {
     const headers={};if (body!==undefined) headers['Content-Type']='application/json';
     if (auth&&session) headers.Authorization=`Bearer ${session.token}`;
@@ -35,16 +47,20 @@
   async function sync() {
     if (!session||busy) return;
     if(demoMode){updateDemoPrivate();demoPhone?renderPhone():renderHost();updateTimer();return;}
+    const current=session;
     try {
-      const next=await request(`/${session.id}`);
+      const next=await request(`/${current.id}`);
+      if(session!==current||next.generation<(state?.generation||0))return;
       state=next;game=next.game;capacity=next.capacity;offset=next.serverTime-Date.now();
       if (isPhone) renderPhone();else renderHost();
       updateTimer();
     } catch(error) {
       hideWord();
       if ([401,410].includes(error.status)) {
+        if(session!==current)return;
         saveSession(null);state=null;signature='';phoneSignature='';
-        if (isPhone) $('phone-app').innerHTML=`<div class="phone-brand">lighthouse<span>灯塔 · 英语桌游夜</span></div><h1>${pair('活动已失效','This session has ended')}</h1><p>${pair('请向主持人获取新的二维码。','Ask the host for a new QR code.')}</p>`;
+        if(isPhone&&error.status===401)await renderJoin(true);
+        else if (isPhone) $('phone-app').innerHTML=`<div class="phone-brand">lighthouse<span>灯塔 · 英语桌游夜</span></div><h1>${pair('本场桌游已解散或失效','This game session has ended')}</h1><p>${pair('请向主持人获取新场次的二维码。','Ask the host for a new session QR code.')}</p>`;
         else {renderHost();status(errorText(error));}
       } else status(errorText(error));
     }
@@ -55,6 +71,12 @@
     busy=true;status();
     try {
       const result=await request(`/${session.id}/${name}`,body);
+      if(name==='end'){
+        saveSession(null);state=null;signature='';phoneSignature='';view='play';busy=false;renderHost();updateTimer();return;
+      }
+      if(name==='reset'){
+        state={...state,generation:result.generation,players:[],stage:'lobby',dealt:false,card:null,result:null};view='play';signature='';
+      }
       busy=false;await sync();
       if (result.team) status(result.team==='spy'?'该玩家是卧底 · This player was a spy.':'该玩家是平民 · This player was a civilian.');
     } catch(error) {busy=false;status(errorText(error));}
@@ -70,7 +92,7 @@
     const p=state.players.find(p=>p.seat===demoSeat);
     state.me={seat:p.seat,mode:p.mode,card:state.demoCards[p.seat]||null};delete state.word;delete state.role;delete state.hints;
     if(state.stage!=='result'){
-      if(game==='spy'){state.word={en:demoSeat===6?'Milk tea':'Coffee',zh:demoSeat===6?'奶茶':'咖啡'};state.hints=[...data.demoSpyHints.slice(0,2),...data.demoSpyHints.slice(3,5),...data.phoneHints.spy.slice(2)];}
+      if(game==='spy'){const index=demoSeat===6?2:0;state.word={en:demoPair[index],zh:demoPair[index+1]};state.hints=[...data.demoSpyHints.slice(0,2),...data.demoSpyHints.slice(3,5),...data.phoneHints.spy.slice(2)];}
       else {const r=data.roles[demoWolfRoles[demoSeat-1]];state.role={zh:r[0],en:r[1],descriptionZh:r[2],descriptionEn:r[3]};}
     }
   }
@@ -78,15 +100,14 @@
     const player=state.players.find(p=>p.seat===state.active),t=state.timer;
     if(name==='select')state.active=body.seat;
     if(name==='seen')state.players.find(p=>p.seat===demoSeat).seen=true;
-    if(name==='draw'&&!state.demoCards[state.active]){
-      const kind=player.mode==='beginner'?'blue':Math.random()<.5?'red':'yellow';
-      const pool=kind==='blue'?data.helpCards:data.challenges[kind];state.demoCards[state.active]={kind,values:pool[Math.floor(Math.random()*pool.length)]};player.drawn=true;
+    if(name==='draw'&&player.mode==='expert'&&!state.demoCards[state.active]){
+      const pool=data.challenges.red;state.demoCards[state.active]={kind:'red',values:pool[Math.floor(Math.random()*pool.length)]};player.drawn=true;
     }
     if(name==='next'){const next=state.players.find(p=>p.alive&&p.seat>state.active);if(next)state.active=next.seat;else state.stage='discuss';t.deadline=null;t.total=t.remaining=state.stage==='discuss'?(game==='spy'?60000:120000):(game==='spy'?20000:45000);}
     if(name==='round'){state.round++;state.demoCards={};state.players.forEach(p=>p.drawn=false);state.active=state.players.find(p=>p.alive).seat;state.stage='speak';t.deadline=null;t.total=t.remaining=game==='spy'?20000:45000;}
     if(name==='stage'){state.stage=body.stage;t.deadline=null;t.total=t.remaining=game==='spy'?20000:45000;}
-    if(name==='eliminate'){player.alive=false;const alive=state.players.filter(p=>p.alive);if(game==='spy'&&(!alive.some(p=>p.seat===6)||alive.length<=3)){state.stage='result';state.result={winner:player.seat===6?'civilian':'spy',pair:['Coffee','咖啡','Milk tea','奶茶'],spies:[6]};}state.active=alive[0]?.seat||1;}
-    if(name==='reveal'){state.stage='result';state.result=game==='spy'?{winner:'draw',pair:['Coffee','咖啡','Milk tea','奶茶'],spies:[6]}:{winner:'manual',roles:state.players.map(p=>({seat:p.seat,zh:data.roles[demoWolfRoles[p.seat-1]][0],en:data.roles[demoWolfRoles[p.seat-1]][1]}))};t.deadline=null;}
+    if(name==='eliminate'){player.alive=false;const alive=state.players.filter(p=>p.alive);if(game==='spy'&&(!alive.some(p=>p.seat===6)||alive.length<=3)){state.stage='result';state.result={winner:player.seat===6?'civilian':'spy',pair:[...demoPair],spies:[6]};}state.active=alive[0]?.seat||1;}
+    if(name==='reveal'){state.stage='result';state.result=game==='spy'?{winner:'draw',pair:[...demoPair],spies:[6]}:{winner:'manual',roles:state.players.map(p=>({seat:p.seat,zh:data.roles[demoWolfRoles[p.seat-1]][0],en:data.roles[demoWolfRoles[p.seat-1]][1]}))};t.deadline=null;}
     if(name==='newgame')resetDemo(body.game);
     if(name==='timer'){
       if(body.command==='toggle'){if(t.deadline&&t.deadline>Date.now()){t.remaining=t.deadline-Date.now();t.deadline=null;}else t.deadline=Date.now()+(t.remaining||t.total);}
@@ -120,6 +141,7 @@
     const canSpeak=state?.stage==='speak',canPlay=['speak','discuss'].includes(state?.stage);
     $('next-player').disabled=!canSpeak;$('next-round').disabled=!canPlay;$('eliminate').disabled=!canPlay;
     $('reveal').disabled=!state?.dealt||state?.stage==='result';
+    $('manage-session').disabled=!session||demoMode;
     if(demoMode)document.querySelector('[data-view=join]').innerHTML=game==='spy'?'身份与词总览<span lang="en">Roles and words</span>':'角色身份总览<span lang="en">Werewolf roles</span>';
     for(const id of ['timer-toggle','timer-reset']) $(id).disabled=!session;
     const t=state?.timer,standard=game==='spy'?20000:45000;
@@ -139,24 +161,24 @@
       el.innerHTML=`<h3 class="overview-title">${pair(spyGame?'模拟主持：身份与词总览':'模拟主持：角色身份总览',spyGame?'Demo host: roles and words':'Demo host: Werewolf roles')}</h3><table class="demo-roster"><thead><tr><th>玩家 / Player</th><th>身份 / Role</th><th>${spyGame?'词语 / Word':'角色职责 / Role task'}</th></tr></thead><tbody>${state.players.map(p=>{
         const r=data.roles[demoWolfRoles[p.seat-1]],spy=p.seat===6;
         const tasks=['夜晚选目标 · Choose a target','夜晚查验 · Check a player','解药 / 毒药 · Antidote / poison','出局可开枪，毒杀除外 · Shoot unless poisoned','夜晚保护 · Protect a player','观察投票 · Observe and vote'];
-        return `<tr class="${p.seat===state.active?'active-row':''}"><td>${p.seat}</td><td>${spyGame?(spy?'卧底 · Spy':'平民 · Civilian'):`${r[0]} · ${r[1]}`}</td><td>${spyGame?(spy?'奶茶 · Milk tea':'咖啡 · Coffee'):tasks[demoWolfRoles[p.seat-1]]}</td></tr>`;
+        return `<tr class="${p.seat===state.active?'active-row':''}"><td>${p.seat}</td><td>${spyGame?(spy?'卧底 · Spy':'平民 · Civilian'):`${r[0]} · ${r[1]}`}</td><td>${spyGame?`${demoPair[spy?3:1]} · ${demoPair[spy?2:0]}`:tasks[demoWolfRoles[p.seat-1]]}</td></tr>`;
       }).join('')}</tbody></table><p class="overview-note">${pair(spyGame?'仅模拟主持看得到阵营；正式玩家手机只显示自己的词。':'模拟主持看全部角色；正式手机只显示本人的角色与技能。',spyGame?'Only this demo host sees teams. Real phones show their own word only.':'Demo host sees all roles. Real phones show only their own role and skill.')}</p><button id="preview-phone" class="quiet">预览 ${state.active} 号的手机<span lang="en">Preview player ${state.active}’s phone</span></button>`;
       $('preview-phone').onclick=()=>window.open(`${location.pathname}?demo=1&phone=1&game=${game}&seat=${state.active}`,'_blank','noopener');return;
     }
     if(demoMode&&view==='cards'){
-      const cards=[...data.challenges.red.map(values=>({kind:'red',values})),...data.challenges.yellow.map(values=>({kind:'yellow',values})),...data.helpCards.map(values=>({kind:'blue',values}))];
+      const cards=data.challenges.red.map(values=>({kind:'red',values}));
       page=Math.max(0,Math.min(page,cards.length-1));el.innerHTML=cardHTML(cards[page])+`<div class="pager"><button id="demo-prev" class="quiet" ${!page?'disabled':''}>上一张<span lang="en">Previous</span></button><span>演示卡牌 · Demo cards ${page+1} / ${cards.length}</span><button id="demo-next" class="quiet" ${page===cards.length-1?'disabled':''}>下一张<span lang="en">Next</span></button></div>`;
       $('demo-prev').onclick=()=>{page--;signature='';renderHost();};$('demo-next').onclick=()=>{page++;signature='';renderHost();};return;
     }
     if(view==='join'&&state) {el.innerHTML=`<div class="setup-content"><div class="setup-copy"><h3>${pair('扫码跟上当前游戏','Scan to follow the game')}</h3><p>${pair('中途加入也能看流程，下一局自动参加。','Late arrivals can follow now and play next game.')}</p></div><div class="qr-wrap"><img src="${state.qr}" alt="玩家加入二维码 Player join QR code"></div></div>`;return;}
     if(view!=='play'&&view!=='join') {renderReading();return;}
     if(!session) {
-      el.innerHTML=`<div class="setup-content"><div class="setup-copy"><h3>${pair('一人一部手机，大屏一起玩','Phones for secrets. TV for play.')}</h3><p>${pair('创建活动后，几人加入就几人开始。','Create a session and start with whoever has joined.')}</p>${game==='spy'?'<label class="word-level-label" for="word-level">选择词库 · Word bank</label><select id="word-level"><option value="daily">日常词库 · Daily · 47组</option><option value="advanced">进阶词库 · Advanced · 3组</option></select>':''}<button id="create-session">创建活动，显示二维码<span lang="en">Create session and show QR</span></button><p class="small-note">${pair(game==='spy'?'内置50组双语词对，开局自动发词。':'开局随机分配角色，每人手机查看自己的身份。',game==='spy'?'50 bilingual word pairs. Words are dealt automatically.':'Roles are dealt randomly. Each phone shows its own role.')}</p></div></div>`;
+      el.innerHTML=`<div class="setup-content"><div class="setup-copy"><h3>${pair('一人一部手机，大屏一起玩','Phones for secrets. TV for play.')}</h3><p>${pair('创建活动后，几人加入就几人开始。','Create a session and start with whoever has joined.')}</p>${game==='spy'?'<label class="word-level-label" for="word-level">选择词库 · Word bank</label><select id="word-level"><option value="daily">社交趣词 · Social & funny · 47组</option><option value="advanced">进阶词库 · Advanced · 3组</option></select>':''}<button id="create-session">创建活动，显示二维码<span lang="en">Create session and show QR</span></button><p class="small-note">${pair(game==='spy'?'内置50组双语词对，开局自动发词。':'开局随机分配角色，每人手机查看自己的身份。',game==='spy'?'50 bilingual word pairs. Words are dealt automatically.':'Roles are dealt randomly. Each phone shows its own role.')}</p></div></div>`;
       $('create-session').onclick=createSession;return;
     }
     if(!state) {el.innerHTML=`<h3>${pair('正在连接活动','Connecting to the session')}</h3>`;return;}
     if(state.stage==='lobby') {
-      el.innerHTML=`<div class="setup-content"><div class="setup-copy"><h3>${pair('扫码，选模式，入座。','Scan. Pick a mode. Take a seat.')}</h3><p>${pair(`已加入 ${state.players.length} 人，随时开局`,`${state.players.length} players joined. Start anytime.`)}</p>${game==='werewolf'?`<p class="role-setup">${pair(state.roleCounts.length?`本局${state.players.filter(p=>!p.spectator).length}人：${state.roleCounts.map(r=>r.zh+'×'+r.count).join('、')}`:'手机加入后显示本局角色配置',state.roleCounts.length?state.roleCounts.map(r=>r.en+' × '+r.count).join(', '):'Role counts appear as players join')}</p>`:`<p class="role-setup">${pair(state.wordLevel==='advanced'?'本局使用进阶词库 · 3组':'本局使用日常词库 · 47组',state.wordLevel==='advanced'?'Advanced word bank · 3 pairs':'Daily word bank · 47 pairs')}</p>`}<button id="start-game" ${!state.players.length?'disabled':''}>${game==='spy'?'按当前人数发词开局':'按当前人数开始游戏'}<span lang="en">${game==='spy'?'Deal secret words':'Start the game'}</span></button></div><div class="qr-wrap"><img src="${state.qr}" alt="玩家加入二维码 Player join QR code"><p>每人手机扫码<br><small lang="en">Scan on your own phone</small></p></div></div>`;
+      el.innerHTML=`<div class="setup-content"><div class="setup-copy"><h3>${pair('扫码，选模式，入座。','Scan. Pick a mode. Take a seat.')}</h3><p>${pair(`已加入 ${state.players.length} 人，随时开局`,`${state.players.length} players joined. Start anytime.`)}</p>${game==='werewolf'?`<p class="role-setup">${pair(state.roleCounts.length?`本局${state.players.filter(p=>!p.spectator).length}人：${state.roleCounts.map(r=>r.zh+'×'+r.count).join('、')}`:'手机加入后显示本局角色配置',state.roleCounts.length?state.roleCounts.map(r=>r.en+' × '+r.count).join(', '):'Role counts appear as players join')}</p>`:`<p class="role-setup">${pair(state.wordLevel==='advanced'?'本局使用进阶词库 · 3组':'本局使用社交趣词 · 47组',state.wordLevel==='advanced'?'Advanced word bank · 3 pairs':'Social & funny word bank · 47 pairs')}</p>`}<button id="start-game" ${!state.players.length?'disabled':''}>${game==='spy'?'按当前人数发词开局':'按当前人数开始游戏'}<span lang="en">${game==='spy'?'Deal secret words':'Start the game'}</span></button></div><div class="qr-wrap"><img src="${state.qr}" alt="玩家加入二维码 Player join QR code"><p>每人手机扫码<br><small lang="en">Scan on your own phone</small></p></div></div>`;
       $('start-game').onclick=()=>action('start');return;
     }
     if(state.stage==='result') {
@@ -176,8 +198,8 @@
     if(state.card) {
       el.innerHTML=`<div class="card-wrap"><p class="card-context">${state.active}号玩家<span lang="en">Player ${state.active} · Round ${state.round}</span></p>${cardHTML(state.card)}</div>`;
     } else {
-      el.innerHTML=`<div class="empty-draw"><h3>${pair(`轮到 ${state.active} 号玩家`,`Player ${state.active}, your turn`)}</h3>${mode}<p class="big-copy">${pair(player.mode==='expert'?'红色削弱 / 黄色戏精，随机一张':'蓝色求助，放心开口',player.mode==='expert'?'Draw one red or yellow challenge':'Draw one blue help card')}<span class="sub-en">每人每轮抽一次 · One draw per player, per round</span></p><button id="draw-card">抽取本轮功能卡<span lang="en">Draw this round’s card</span></button></div>`;
-      $('draw-card').onclick=()=>action('draw');
+      el.innerHTML=`<div class="empty-draw"><h3>${pair(`轮到 ${state.active} 号玩家`,`Player ${state.active}, your turn`)}</h3>${mode}<p class="big-copy">${pair(player.mode==='expert'?'抽一张削弱卡，挑战英语表达':'自由描述，放心开口',player.mode==='expert'?'Draw a language limit card':'Speak freely, in your own words')}<span class="sub-en">${player.mode==='expert'?'大神每轮抽一次 · One card per expert, per round':'小白无需抽卡 · No card needed for beginners'}</span></p>${player.mode==='expert'?'<button id="draw-card">抽取本轮削弱卡<span lang="en">Draw this round’s limit card</span></button>':''}</div>`;
+      if($('draw-card'))$('draw-card').onclick=()=>action('draw');
     }
   }
   function renderReading() {
@@ -225,20 +247,31 @@
   $('timer-toggle').onclick=()=>action('timer',{command:'toggle'});$('timer-reset').onclick=()=>action('timer',{command:'reset'});$('timer-double').onclick=()=>action('timer',{command:'double'});
   $('timer-presets').onclick=e=>{const b=e.target.closest('[data-seconds]');if(b)action('timer',{command:'preset',seconds:Number(b.dataset.seconds)});};
   $('next-player').onclick=()=>{view='play';action('next');};
-  $('next-round').onclick=()=>ask('进入下一轮？','Start the next round?',game==='spy'?'每位场内玩家恢复一次抽卡机会，词语不变。New card draws; secret words stay the same.':'每位场内玩家恢复一次抽卡机会，角色不变。New card draws; roles stay the same.',()=>{view='play';action('round');});
+  $('next-round').onclick=()=>ask('进入下一轮？','Start the next round?',game==='spy'?'场内大神恢复一次削弱卡机会，词语不变。Experts draw again; secret words stay the same.':'场内大神恢复一次削弱卡机会，角色不变。Experts draw again; roles stay the same.',()=>{view='play';action('round');});
   $('eliminate').onclick=()=>ask(`确认 ${state.active} 号出局？`,`Eliminate player ${state.active}?`,'按现场投票结果操作；这会影响胜负判定。Use the actual vote result; this affects the winner.',()=>{view='play';action('eliminate',{seat:state.active});});
   $('reveal').onclick=()=>ask(game==='spy'?'结束本局并公开词语？':'结束本局并公开角色？',game==='spy'?'Finish and reveal the words?':'Finish and reveal the roles?',game==='spy'?'词语和卧底号码将公开，未分胜负记平局。Words and spies will be public; an undecided game is a draw.':'全部角色将公开，技能结算与胜负仍由主持人判断。All roles will be public; the host resolves skills and the winner.',()=>{view='play';action('reveal');});
+  $('manage-session').onclick=()=>$('session-dialog').showModal();
+  $('close-session-dialog').onclick=()=>$('session-dialog').close();
+  $('reset-players').onclick=()=>{
+    $('session-dialog').close();
+    ask('清空人数，重新入场？','Clear players and start entry again?','当前词语、身份、卡牌和人数将清空。二维码保留，手机原页面可重新选择模式入场。Assignments, cards and players reset. The QR code stays; phones can rejoin on the same page.',()=>action('reset'));
+  };
+  $('end-session').onclick=()=>{
+    $('session-dialog').close();
+    ask('解散当前桌游？','Disband this game session?','关闭本场活动，所有玩家退出，原二维码失效。之后可直接创建新场次。Close the session for everyone and invalidate its QR code. You can create a new session afterward.',()=>action('end'));
+  };
   $('fullscreen').onclick=async()=>{try{document.fullscreenElement?await document.exitFullscreen():await document.documentElement.requestFullscreen();}catch{status('请使用浏览器全屏功能 · Please use browser full screen.');}};
 
-  async function renderJoin() {
-    try{const info=await request(`/${joinId}/info`,undefined,false);game=info.game;}catch(error){$('phone-app').innerHTML='<p class="phone-error" role="status"></p>';status(errorText(error));return;}
+  async function renderJoin(reset=false) {
+    chosenMode=null;
+    try{const info=await request(`/${joinId}/info`,undefined,false);game=info.game;joinGeneration=info.generation;}catch(error){$('phone-app').innerHTML='<p class="phone-error" role="status"></p>';status(errorText(error));return;}
     applyGameTheme();
-    $('phone-app').innerHTML=`<div class="phone-brand">lighthouse<span>灯塔 · 英语桌游夜</span></div><h1>${pair('先选你的英语模式','Choose your mode')}</h1><p class="phone-hint">${pair('入场后模式固定：大神抽挑战，小白抽求助，每人每轮一次。','Your choice is fixed after joining. Experts draw challenges; beginners draw help, once each round.')}</p><div class="mode-choice"><button class="expert" data-join-mode="expert" aria-pressed="false">英语大神<span lang="en">Expert · Red / Yellow</span></button><button class="beginner" data-join-mode="beginner" aria-pressed="false">英语小白<span lang="en">Beginner · Blue help</span></button></div><button id="join-session" disabled>领取玩家号码<span lang="en">Get my player number</span></button><p class="phone-error" role="status"></p>`;
+    $('phone-app').innerHTML=`<div class="phone-brand">lighthouse<span>灯塔 · 英语桌游夜</span></div><h1>${pair('先选你的英语模式','Choose your mode')}</h1>${reset?`<p class="phone-status">${pair('主持人已重置人数，在这里重新入场即可，不用再扫码。','The host reset the players. Rejoin here; no need to scan again.')}</p>`:''}<p class="phone-hint">${pair('同一手机浏览器重复扫码会回到原座位。模式入场后固定；大神每轮抽削弱卡，小白自由发言。','Rescanning in this phone browser returns you to your seat. Your mode is fixed: experts draw limit cards; beginners speak freely.')}</p><div class="mode-choice"><button class="expert" data-join-mode="expert" aria-pressed="false">英语大神<span lang="en">Expert · Limit cards</span></button><button class="beginner" data-join-mode="beginner" aria-pressed="false">英语小白<span lang="en">Beginner · Speak freely</span></button></div><button id="join-session" disabled>领取玩家号码<span lang="en">Get my player number</span></button><p class="phone-error" role="status"></p>`;
     document.querySelectorAll('[data-join-mode]').forEach(b=>b.onclick=()=>{chosenMode=b.dataset.joinMode;document.querySelectorAll('[data-join-mode]').forEach(n=>n.setAttribute('aria-pressed',n===b));$('join-session').disabled=false;});
     $('join-session').onclick=async()=>{
       if(busy)return;busy=true;$('join-session').disabled=true;
-      try{const value=await request(`/${joinId}/join`,{mode:chosenMode},false);saveSession(value);busy=false;await sync();}
-      catch(error){busy=false;$('join-session').disabled=false;status(errorText(error));}
+      try{const value=await request(`/${joinId}/join`,{mode:chosenMode,deviceId:deviceId(),generation:joinGeneration},false);saveSession(value);busy=false;await sync();}
+      catch(error){busy=false;if(error.status===409){await renderJoin(error.message.includes('重置'));status(errorText(error));}else{$('join-session').disabled=false;status(errorText(error));}}
     };
   }
   function hideWord() {
@@ -267,13 +300,13 @@
         if(me.spectator)body+=`<p class="phone-hint">${pair('本局进行中，你可跟看流程，下一局自动加入。','Follow this game now. You will play in the next game.')}</p>`;
         else if(!me.alive)body+=`<p class="phone-hint">${pair('本局已出局，可以继续看流程，请勿提示。','You are out. Follow the game without giving hints.')}</p>`;
         if(state.stage==='speak') {
-          if(active&&me.alive&&!state.me.card)body+=`<button id="phone-draw">抽取本轮功能卡<span lang="en">Draw my card for this round</span></button>`;
+          if(active&&me.alive&&me.mode==='expert'&&!state.me.card)body+=`<button id="phone-draw">抽取本轮削弱卡<span lang="en">Draw my limit card for this round</span></button>`;
           if(state.card)body+=`<p>${pair(`当前 ${state.active} 号的功能卡`,`Player ${state.active}’s current card`)}</p>${cardHTML(state.card)}`;
         }
       }
     }
     const phoneHints=game==='spy'&&state.hints?state.hints:data.phoneHints[game];
-    const hints=`<details id="phone-hints" class="phone-hints" ${phoneHintsOpen[game]?'open':''}><summary>表达小帮手 · ${phoneHints.length}条提示<span lang="en">Language help · ${phoneHints.length} tips</span></summary><p class="hint-note">${pair(game==='spy'&&state.hints?'相关词汇、描述参考和通用句式，按自己的想法组合使用。免费查看。':'免费查看，不消耗功能卡。',game==='spy'&&state.hints?'Combine relevant vocabulary, descriptions and sentence starters in your own way. Free to read.':'Free to read. No help card needed.')}</p><ul class="phone-hint-list">${phoneHints.map(h=>`<li><small>${h[0]}</small><p lang="en">${h[1]}</p><p>${h[2]}</p></li>`).join('')}</ul></details>`;
+    const hints=`<details id="phone-hints" class="phone-hints" ${phoneHintsOpen[game]?'open':''}><summary>表达小帮手 · ${phoneHints.length}条提示<span lang="en">Language help · ${phoneHints.length} tips</span></summary><p class="hint-note">${pair(game==='spy'&&state.hints?'相关词汇、描述参考和通用句式，按自己的想法组合使用。免费查看。':'随时免费查看。',game==='spy'&&state.hints?'Combine relevant vocabulary, descriptions and sentence starters in your own way. Free to read.':'Free to view anytime.')}</p><ul class="phone-hint-list">${phoneHints.map(h=>`<li><small>${h[0]}</small><p lang="en">${h[1]}</p><p>${h[2]}</p></li>`).join('')}</ul></details>`;
     $('phone-app').innerHTML=`<div class="phone-brand">lighthouse<span>${demoPhone?'手机模拟预览 · Demo phone':'灯塔 · 英语桌游夜'}</span></div><h2>${pair(data.games[game].zh,data.games[game].en)}</h2><div><p>你的号码 · Your number</p><div class="phone-seat">${me.seat}</div><p>${me.mode==='expert'?'英语大神 · Expert':'英语小白 · Beginner'} · 第 ${state.round} 轮 / Round ${state.round}</p></div>${hints}${body}<p class="phone-error" role="status"></p>`;
     const hintGame=game;$('phone-hints').addEventListener('toggle',event=>{phoneHintsOpen[hintGame]=event.currentTarget.open;});
     if($('show-word'))$('show-word').onclick=()=>{
@@ -288,11 +321,15 @@
     if($('seen-word'))$('seen-word').onclick=()=>{hideWord();action('seen');};
     if($('phone-draw'))$('phone-draw').onclick=()=>action('draw');
   }
+  window.addEventListener('hashchange',()=>{
+    const nextJoin=new URLSearchParams(location.hash.slice(1)).get('join');
+    if(!demoMode&&nextJoin&&nextJoin!==joinId)location.reload();
+  });
   document.addEventListener('visibilitychange',()=>{if(document.hidden)hideWord();else sync();});
   window.addEventListener('pagehide',hideWord);
   if(demoMode){
     resetDemo(new URLSearchParams(location.search).get('game')==='werewolf'?'werewolf':'spy');if(!demoPhone)view='join';document.querySelector('.brand>span').textContent='演示模式 · 6名模拟玩家 · Demo';
-    const gallery=document.createElement('button');gallery.id='demo-gallery';gallery.className='quiet';gallery.innerHTML='16种卡牌全集<span lang="en">All 16 cards</span>';gallery.onclick=()=>{view='cards';page=0;signature='';renderHost();};$('fullscreen').before(gallery);
+    const gallery=document.createElement('button');gallery.id='demo-gallery';gallery.className='quiet';gallery.innerHTML='5张削弱卡<span lang="en">All 5 limit cards</span>';gallery.onclick=()=>{view='cards';page=0;signature='';renderHost();};$('fullscreen').before(gallery);
     if(demoPhone){updateDemoPrivate();renderPhone();}else renderHost();
   }else if(isPhone){session?sync():renderJoin();}else{renderHost();if(session)sync();}
   if(!isPhone){const entry=document.createElement('button');entry.className='quiet';entry.id='demo-entry';entry.innerHTML=demoMode?'返回正式游戏<span lang="en">Exit demo</span>':'全部功能演示<span lang="en">Try all features</span>';entry.onclick=()=>{location.href=location.pathname+(demoMode?'':'?demo=1');};$('fullscreen').before(entry);}

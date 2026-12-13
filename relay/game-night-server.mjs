@@ -30,7 +30,7 @@ export function createGameNightHandler({ttl=12*60*60*1000}={}) {
   cleanup.unref();
   function snapshot(r,me,isHost) {
     const cards = r.cards[r.active] || null;
-    const view = {id:r.id,game:r.game,capacity:r.capacity,round:r.round,stage:r.stage,active:r.active,
+    const view = {id:r.id,generation:r.generation,game:r.game,capacity:r.capacity,round:r.round,stage:r.stage,active:r.active,
       dealt:!!r.pair||Object.keys(r.roles).length>0,expires:r.expires,serverTime:Date.now(),timer:r.timer,card:cards,
       players:r.players.map(p=>({seat:p.seat,mode:p.mode,alive:p.alive,spectator:!!p.spectator,seen:p.seen,drawn:!!r.cards[p.seat]})),
       me:me?{seat:me.seat,mode:me.mode,card:r.cards[me.seat]||null}:null,
@@ -58,21 +58,25 @@ export function createGameNightHandler({ttl=12*60*60*1000}={}) {
       base.search='';base.hash='';
       const id=randomBytes(12).toString('hex'),host=token();base.hash=`join=${id}`;
       const qr=await QRCode.toDataURL(base.href,{width:320,margin:2,color:{dark:'#173f64',light:'#ffffff'}});
-      const r={id,host,game:body.game,capacity:body.capacity,wordLevel:body.wordLevel==='advanced'?'advanced':'daily',qr,players:[],round:1,stage:'lobby',active:1,
+      const r={id,host,generation:1,game:body.game,capacity:body.capacity,wordLevel:body.wordLevel==='advanced'?'advanced':'daily',qr,players:[],round:1,stage:'lobby',active:1,
         cards:{},pair:null,spies:[],roles:{},used:[],result:null,expires:Date.now()+ttl,timer:{remaining:20000,deadline:null,total:20000}};
-      rooms.set(id,r);return send({id,token:host,role:'host'},201);
+      rooms.set(id,r);return send({id,token:host,role:'host',generation:r.generation},201);
     }
     const match=url.pathname.match(/^\/api\/game-night\/([a-f0-9]{24})(?:\/([a-z]+))?$/);
     if (!match) fail(404,'活动入口不存在');
     const [,id,action]=match,r=rooms.get(id);
     if (!r||Date.now()>=r.expires) {rooms.delete(id);fail(410,'活动已结束或服务已重启，请重新扫码');}
-    if (action==='info'&&req.method==='GET') return send({game:r.game,capacity:r.capacity,count:r.players.length,stage:r.stage});
+    if (action==='info'&&req.method==='GET') return send({game:r.game,capacity:r.capacity,count:r.players.length,stage:r.stage,generation:r.generation});
     if (action==='join'&&req.method==='POST') {
+      if (typeof body.deviceId!=='string'||!/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(body.deviceId)) fail(400,'请刷新页面后重新扫码');
+      if (body.generation!==r.generation) fail(409,'人数已重置，请重新进入活动');
+      const deviceId=body.deviceId.toLowerCase(),existing=r.players.find(p=>p.deviceId===deviceId);
+      if (existing) return send({id,token:existing.token,role:'player',seat:existing.seat,generation:r.generation});
       if (r.players.length>=r.capacity) fail(409,'人数已满，请联系主持人');
       if (!['expert','beginner'].includes(body.mode)) fail(400,'请先选择英语模式');
       const spectator=r.stage!=='lobby';
-      const p={seat:r.players.length+1,token:token(),mode:body.mode,alive:!spectator,spectator,seen:false};
-      r.players.push(p);return send({id,token:p.token,role:'player',seat:p.seat},201);
+      const p={seat:r.players.length+1,token:token(),deviceId,mode:body.mode,alive:!spectator,spectator,seen:false};
+      r.players.push(p);return send({id,token:p.token,role:'player',seat:p.seat,generation:r.generation},201);
     }
     const auth=(req.headers.authorization||'').replace(/^Bearer /,'');
     const isHost=auth===r.host,me=r.players.find(p=>p.token===auth);
@@ -88,14 +92,20 @@ export function createGameNightHandler({ttl=12*60*60*1000}={}) {
       const p=isHost?r.players.find(p=>p.seat===r.active):me;
       if (!p||!p.alive||r.stage!=='speak') fail(409,'请在发言阶段抽卡');
       if (p.seat!==r.active) fail(409,'请等待轮到自己发言');
+      if (p.mode!=='expert') fail(409,'只有英语大神抽取削弱卡，小白可直接发言');
       if (!r.cards[p.seat]) {
-        const kind=p.mode==='beginner'?'blue':randomInt(2)?'red':'yellow';
-        const pool=kind==='blue'?data.helpCards:data.challenges[kind];
-        r.cards[p.seat]={kind,values:pool[randomInt(pool.length)]};
+        const pool=data.challenges.red;
+        r.cards[p.seat]={kind:'red',values:pool[randomInt(pool.length)]};
       }
       return send({ok:true});
     }
     if (!isHost) fail(403,'只有主持人可以操作');
+    if (action==='reset') {
+      r.generation++;r.players=[];r.round=1;r.stage='lobby';r.active=1;r.pair=null;r.spies=[];r.roles={};r.result=null;r.cards={};r.used=[];
+      delete r.wordIndex;
+      const seconds=r.game==='spy'?20:45;r.timer={remaining:seconds*1000,total:seconds*1000,deadline:null};
+      return send({ok:true,generation:r.generation});
+    }
     if (action==='start') {
       if (r.stage!=='lobby'||!r.players.length) fail(409,'请先用一部手机加入，即可开始');
       if (r.game==='spy') {
