@@ -77,7 +77,6 @@
   function demoAction(name,body) {
     const player=state.players.find(p=>p.seat===state.active),t=state.timer;
     if(name==='select')state.active=body.seat;
-    if(name==='mode')state.players.find(p=>p.seat===body.seat).mode=body.mode;
     if(name==='seen')state.players.find(p=>p.seat===demoSeat).seen=true;
     if(name==='draw'&&!state.demoCards[state.active]){
       const kind=player.mode==='beginner'?'blue':Math.random()<.5?'red':'yellow';
@@ -173,13 +172,12 @@
     }
     const player=state.players.find(p=>p.seat===state.active);
     if(!player)return;
-    const modes=`<div class="mode-choice"><button class="expert ${player.mode==='expert'?'selected':''}" data-mode="expert" ${player.drawn?'disabled':''}>英语大神<span lang="en">Expert · Limit / Act</span></button><button class="beginner ${player.mode==='beginner'?'selected':''}" data-mode="beginner" ${player.drawn?'disabled':''}>英语小白<span lang="en">Beginner · Help</span></button></div>`;
+    const mode=`<p class="card-context">${pair(player.mode==='expert'?'英语大神 · 入场已确定':'英语小白 · 入场已确定',player.mode==='expert'?'Expert · Fixed at entry':'Beginner · Fixed at entry')}</p>`;
     if(state.card) {
       el.innerHTML=`<div class="card-wrap"><p class="card-context">${state.active}号玩家<span lang="en">Player ${state.active} · Round ${state.round}</span></p>${cardHTML(state.card)}</div>`;
     } else {
-      el.innerHTML=`<div class="empty-draw"><h3>${pair(`轮到 ${state.active} 号玩家`,`Player ${state.active}, your turn`)}</h3>${modes}<p class="big-copy">${pair(player.mode==='expert'?'红色削弱 / 黄色戏精，随机一张':'蓝色求助，放心开口',player.mode==='expert'?'Draw one red or yellow challenge':'Draw one blue help card')}<span class="sub-en">每人每轮抽一次 · One draw per player, per round</span></p><button id="draw-card">抽取本轮功能卡<span lang="en">Draw this round’s card</span></button></div>`;
+      el.innerHTML=`<div class="empty-draw"><h3>${pair(`轮到 ${state.active} 号玩家`,`Player ${state.active}, your turn`)}</h3>${mode}<p class="big-copy">${pair(player.mode==='expert'?'红色削弱 / 黄色戏精，随机一张':'蓝色求助，放心开口',player.mode==='expert'?'Draw one red or yellow challenge':'Draw one blue help card')}<span class="sub-en">每人每轮抽一次 · One draw per player, per round</span></p><button id="draw-card">抽取本轮功能卡<span lang="en">Draw this round’s card</span></button></div>`;
       $('draw-card').onclick=()=>action('draw');
-      el.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>action('mode',{seat:state.active,mode:b.dataset.mode}));
     }
   }
   function renderReading() {
@@ -235,7 +233,7 @@
   async function renderJoin() {
     try{const info=await request(`/${joinId}/info`,undefined,false);game=info.game;}catch(error){$('phone-app').innerHTML='<p class="phone-error" role="status"></p>';status(errorText(error));return;}
     applyGameTheme();
-    $('phone-app').innerHTML=`<div class="phone-brand">lighthouse<span>灯塔 · 英语桌游夜</span></div><h1>${pair('先选你的英语模式','Choose your mode')}</h1><p class="phone-hint">${pair('大神加挑战，小白有援助。每轮都能抽一次。','Experts get challenges. Beginners get help. Everyone draws once each round.')}</p><div class="mode-choice"><button class="expert" data-join-mode="expert" aria-pressed="false">英语大神<span lang="en">Expert · Red / Yellow</span></button><button class="beginner" data-join-mode="beginner" aria-pressed="false">英语小白<span lang="en">Beginner · Blue help</span></button></div><button id="join-session" disabled>领取玩家号码<span lang="en">Get my player number</span></button><p class="phone-error" role="status"></p>`;
+    $('phone-app').innerHTML=`<div class="phone-brand">lighthouse<span>灯塔 · 英语桌游夜</span></div><h1>${pair('先选你的英语模式','Choose your mode')}</h1><p class="phone-hint">${pair('入场后模式固定：大神抽挑战，小白抽求助，每人每轮一次。','Your choice is fixed after joining. Experts draw challenges; beginners draw help, once each round.')}</p><div class="mode-choice"><button class="expert" data-join-mode="expert" aria-pressed="false">英语大神<span lang="en">Expert · Red / Yellow</span></button><button class="beginner" data-join-mode="beginner" aria-pressed="false">英语小白<span lang="en">Beginner · Blue help</span></button></div><button id="join-session" disabled>领取玩家号码<span lang="en">Get my player number</span></button><p class="phone-error" role="status"></p>`;
     document.querySelectorAll('[data-join-mode]').forEach(b=>b.onclick=()=>{chosenMode=b.dataset.joinMode;document.querySelectorAll('[data-join-mode]').forEach(n=>n.setAttribute('aria-pressed',n===b));$('join-session').disabled=false;});
     $('join-session').onclick=async()=>{
       if(busy)return;busy=true;$('join-session').disabled=true;

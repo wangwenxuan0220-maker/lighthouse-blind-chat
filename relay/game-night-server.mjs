@@ -83,12 +83,7 @@ export function createGameNightHandler({ttl=12*60*60*1000}={}) {
       if (!me||me.spectator||(!r.pair&&r.roles[me.seat]===undefined)) fail(409,'还没有可以查看的词语或身份');
       me.seen=true;return send({ok:true});
     }
-    if (action==='mode') {
-      const p=isHost?r.players.find(p=>p.seat===body.seat):me;
-      if (!p||!['expert','beginner'].includes(body.mode)) fail(400,'请选择玩家和模式');
-      if (r.cards[p.seat]) fail(409,'本轮已抽卡，下轮可换模式');
-      p.mode=body.mode;return send({ok:true});
-    }
+    if (action==='mode') fail(409,'英语模式在入场时固定，本场活动不能更改');
     if (action==='draw') {
       const p=isHost?r.players.find(p=>p.seat===r.active):me;
       if (!p||!p.alive||r.stage!=='speak') fail(409,'请在发言阶段抽卡');
